@@ -8,6 +8,10 @@ on:
     # 17:30 KST = 08:30 UTC
     - cron: "30 23,8 * * *"
 
+concurrency:
+  group: run-all-notion-production
+  cancel-in-progress: false
+
 jobs:
   sync:
     runs-on: ubuntu-latest
@@ -50,5 +54,33 @@ jobs:
           git -C Bug_Dashboard fetch origin main
           git -C Bug_Dashboard checkout -B main origin/main
 
+      # Cache only authenticated ciphertext. Raw source rows never enter Actions caches.
+      - name: Restore last successful dashboard sources
+        uses: actions/cache/restore@v5
+        with:
+          path: .dashboard-cache/sources.enc
+          key: qa-sources-encrypted-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: qa-sources-encrypted-v1-
+
+      - name: Decrypt last successful source snapshots
+        run: python3 .github/scripts/dashboard_cache.py restore
+
+      - name: Run runner regression tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Run dashboard regression tests
+        run: python3 -m unittest discover -s Bug_Dashboard/tests -v
+
       - name: Run unified sync
         run: python3 run_all_notion.py
+
+      - name: Encrypt successful source snapshots
+        if: always()
+        run: python3 .github/scripts/dashboard_cache.py save
+
+      - name: Preserve encrypted successful source snapshots
+        if: always()
+        uses: actions/cache/save@v5
+        with:
+          path: .dashboard-cache/sources.enc
+          key: qa-sources-encrypted-v1-${{ github.run_id }}-${{ github.run_attempt }}

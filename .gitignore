@@ -10,3 +10,6 @@ __pycache__/
 *.sqlite3-*
 notion_run_summary.json
 qa_heatmap_embed.html
+
+.dashboard-cache/
+Bug_Dashboard/data/

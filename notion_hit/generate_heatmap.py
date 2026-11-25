@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 import argparse
+import importlib.util
+from types import SimpleNamespace
 import json
 import os
 import re
@@ -49,34 +51,19 @@ def load_env_file():
             os.environ[key] = value
 
 
+def transport():
+    # Reuse the dashboard's read-only API client rather than duplicate auth/retries.
+    path = SCRIPT_DIR.parent / 'Bug_Dashboard' / 'notion_api.py'
+    if not path.is_file():
+        raise RuntimeError('Update Bug_Dashboard submodule: notion_api.py is required')
+    spec = importlib.util.spec_from_file_location('dashboard_notion_transport', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def notion_request(path, payload=None):
-    token = os.environ.get("NOTION_TOKEN")
-    if not token:
-        raise RuntimeError("NOTION_TOKEN environment variable is required.")
-
-    data = None
-    method = "GET"
-    if payload is not None:
-        data = json.dumps(payload).encode("utf-8")
-        method = "POST"
-
-    request = urllib.request.Request(
-        f"https://api.notion.com/v1{path}",
-        data=data,
-        method=method,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Notion-Version": NOTION_VERSION,
-            "Content-Type": "application/json",
-        },
-    )
-
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"Notion API error {exc.code}: {body}") from exc
+    return transport().request(path, payload)
 
 
 def prop_name(page, name):
@@ -217,15 +204,11 @@ def is_future_fix_status(status):
 
 
 def fetch_pages():
-    pages = []
-    payload = {"page_size": 100}
-
-    while True:
-        response = notion_request(f"/databases/{get_database_id()}/query", payload)
-        pages.extend(response.get("results", []))
-        if not response.get("has_more"):
-            return pages
-        payload["start_cursor"] = response.get("next_cursor")
+    api = transport()
+    db = get_database_id()
+    default = '21473fbd-1951-808b-ad5d-000b0217526f' if db.replace('-', '') == _HARDCODED_DATABASE_ID else ''
+    source = os.getenv('NOTION_DEFECT_DATA_SOURCE_ID', default)
+    return api.query(SimpleNamespace(notion_request=api.request), db, 'heatmap', source)
 
 
 def normalize_pages(pages):
