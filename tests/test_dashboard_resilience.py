@@ -60,6 +60,26 @@ class CacheTests(unittest.TestCase):
             self.assertEqual(snapshot.read_text(), 'previous')
             module.get_saved_hqi.assert_not_called()
 
+    def test_partial_hqi_refresh_retains_previous_result(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hqi = Path(tmp)
+            (hqi/'app.py').touch()
+            module = Mock()
+            module.calculate_and_store_all_projects.return_value = {
+                'updatedCount': 2, 'errorCount': 2, 'errors': [
+                    {'projectId': 'previous'}, {'projectId': 'missing'},
+                ],
+            }
+            module.load_saved_result.side_effect = lambda identifier: {'score': 72} if identifier == 'previous' else None
+            module.get_saved_hqi.return_value = {'projects': [{'score': 90}, {'score': 72}]}
+            with patch.object(runner, 'HQI_DIR', hqi), patch.object(runner, 'load_module', return_value=module), patch.object(runner, 'configure_hqi_notion'):
+                result = runner.generate_hqi(force=True, publish=False)
+            payload = json.loads((hqi/'embed-data.json').read_text())
+            self.assertEqual(result['status'], 'partial')
+            self.assertEqual(payload['projects'], [{'score': 90}, {'score': 72}])
+            self.assertEqual(payload['sync'], {'status': 'partial', 'updatedCount': 2, 'errorCount': 2,
+                                               'retainedCount': 1, 'unavailableCount': 1})
+
     def test_hqi_queries_verified_data_source_and_reuses_transport(self):
         from types import SimpleNamespace
 

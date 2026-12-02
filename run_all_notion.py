@@ -221,9 +221,18 @@ def generate_hqi(force: bool, publish: bool) -> dict[str, Any]:
     module = load_module("hqi_app_runner", HQI_DIR / "app.py")
     configure_hqi_notion(module)
     result = module.calculate_and_store_all_projects(force=force)
-    if errors := result.get("errorCount", 0):
+    errors = result.get("errorCount", 0)
+    updated = result.get("updatedCount", 0)
+    if errors and not updated:
         raise StepError(f"HQI calculation failed for {errors} project(s); HQI dashboard was not published.")
     payload = module.get_saved_hqi()
+    sync_status = "partial" if errors else "ok"
+    if errors:
+        retained = sum(bool(module.load_saved_result(item["projectId"]))
+                       for item in result["errors"])
+        payload["sync"] = {"status": sync_status, "updatedCount": updated, "errorCount": errors,
+                           "retainedCount": retained, "unavailableCount": errors - retained}
+        print(f"::warning::HQI partial sync: updated {updated}, retained {retained}, unavailable {errors - retained}.", flush=True)
     output_path = HQI_DIR / "embed-data.json"
     output_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -234,9 +243,10 @@ def generate_hqi(force: bool, publish: bool) -> dict[str, Any]:
 
     return {
         "skipped": False,
-        "updatedCount": result.get("updatedCount", 0),
+        "status": sync_status,
+        "updatedCount": updated,
         "reusedCount": result.get("reusedCount", 0),
-        "errorCount": result.get("errorCount", 0),
+        "errorCount": errors,
         "output": str(output_path),
         "published": published,
     }
