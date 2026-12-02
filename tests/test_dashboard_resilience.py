@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT=Path(__file__).resolve().parents[1]
 def module(name,path):
@@ -32,6 +32,33 @@ class CacheTests(unittest.TestCase):
             path=Path(tmp);(path/'generate_defect_dashboard.py').touch()
             with patch.object(runner,'DEFECT_DASHBOARD_DIR',path),patch.object(runner,'run_command',side_effect=runner.StepError('collection failed')):
                 with self.assertRaises(runner.StepError):runner.generate_defect_dashboard(True,30)
+
+    def test_hqi_forces_recalculation_and_writes_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hqi = Path(tmp)
+            (hqi/'app.py').touch()
+            module = Mock()
+            module.calculate_and_store_all_projects.return_value = {'updatedCount': 2, 'errorCount': 0}
+            module.get_saved_hqi.return_value = {'projects': [{'score': 90}]}
+            with patch.object(runner, 'HQI_DIR', hqi), patch.object(runner, 'load_module', return_value=module):
+                result = runner.generate_hqi(force=True, publish=False)
+            module.calculate_and_store_all_projects.assert_called_once_with(force=True)
+            self.assertEqual(result['updatedCount'], 2)
+            self.assertEqual(json.loads((hqi/'embed-data.json').read_text()), {'projects': [{'score': 90}]})
+
+    def test_hqi_failure_leaves_existing_snapshot_untouched(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hqi = Path(tmp)
+            (hqi/'app.py').touch()
+            snapshot = hqi/'embed-data.json'
+            snapshot.write_text('previous')
+            module = Mock()
+            module.calculate_and_store_all_projects.return_value = {'errorCount': 1}
+            with patch.object(runner, 'HQI_DIR', hqi), patch.object(runner, 'load_module', return_value=module):
+                with self.assertRaises(runner.StepError):
+                    runner.generate_hqi(force=True, publish=False)
+            self.assertEqual(snapshot.read_text(), 'previous')
+            module.get_saved_hqi.assert_not_called()
 
     def test_heatmap_queries_explicit_same_source(self):
         heatmap=module('heatmap',ROOT/'notion_hit/generate_heatmap.py')

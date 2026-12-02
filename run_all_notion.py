@@ -205,6 +205,8 @@ def generate_hqi(force: bool, publish: bool) -> dict[str, Any]:
 
     module = load_module("hqi_app_runner", HQI_DIR / "app.py")
     result = module.calculate_and_store_all_projects(force=force)
+    if errors := result.get("errorCount", 0):
+        raise StepError(f"HQI calculation failed for {errors} project(s); HQI dashboard was not published.")
     payload = module.get_saved_hqi()
     output_path = HQI_DIR / "embed-data.json"
     output_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")

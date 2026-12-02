@@ -49,10 +49,13 @@ jobs:
 
       - name: Refresh dashboard repos to latest main
         run: |
-          git submodule sync -- Bug_Dashboard
-          git submodule update --init -- Bug_Dashboard
-          git -C Bug_Dashboard fetch origin main
-          git -C Bug_Dashboard checkout -B main origin/main
+          git submodule sync -- Bug_Dashboard HQI
+          git submodule update --init -- Bug_Dashboard HQI
+          for repo in Bug_Dashboard HQI; do
+            git -C "$repo" fetch origin main
+            git -C "$repo" checkout -B main origin/main
+          done
+          test -f HQI/app.py
 
       # Cache only authenticated ciphertext. Raw source rows never enter Actions caches.
       - name: Restore last successful dashboard sources
@@ -72,7 +75,12 @@ jobs:
         run: python3 -m unittest discover -s Bug_Dashboard/tests -v
 
       - name: Run unified sync
-        run: python3 run_all_notion.py
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            python3 run_all_notion.py --force-hqi
+          else
+            python3 run_all_notion.py
+          fi
 
       - name: Encrypt successful source snapshots
         if: always()
