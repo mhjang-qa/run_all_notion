@@ -196,6 +196,21 @@ def generate_heatmap(publish: bool) -> dict[str, Any]:
     }
 
 
+def configure_hqi_notion(module: ModuleType) -> None:
+    transport = load_module("hqi_notion_transport", DEFECT_DASHBOARD_DIR / "notion_api.py")
+    module.notion_request = transport.request
+    defect_db = module.ISSUE_DATABASE_ID.replace("-", "")
+    known_source = "21473fbd-1951-808b-ad5d-000b0217526f" if defect_db == "21473fbd1951800d8321fc2e34c2548e" else ""
+    defect_source = os.getenv("NOTION_DEFECT_DATA_SOURCE_ID", known_source)
+
+    def query_database(database_id: str):
+        # HQI uses the same verified QA_ISSUES source as the defect dashboard.
+        explicit = defect_source if database_id.replace("-", "") == defect_db else ""
+        return transport.query(module, database_id, "hqi", explicit)
+
+    module.query_database = query_database
+
+
 def generate_hqi(force: bool, publish: bool) -> dict[str, Any]:
     if not (HQI_DIR / "app.py").exists():
         return {"skipped": True, "reason": "HQI/app.py not found"}
@@ -204,6 +219,7 @@ def generate_hqi(force: bool, publish: bool) -> dict[str, Any]:
         ensure_git_branch(HQI_DIR)
 
     module = load_module("hqi_app_runner", HQI_DIR / "app.py")
+    configure_hqi_notion(module)
     result = module.calculate_and_store_all_projects(force=force)
     if errors := result.get("errorCount", 0):
         raise StepError(f"HQI calculation failed for {errors} project(s); HQI dashboard was not published.")

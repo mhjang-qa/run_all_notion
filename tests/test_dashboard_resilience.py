@@ -40,7 +40,7 @@ class CacheTests(unittest.TestCase):
             module = Mock()
             module.calculate_and_store_all_projects.return_value = {'updatedCount': 2, 'errorCount': 0}
             module.get_saved_hqi.return_value = {'projects': [{'score': 90}]}
-            with patch.object(runner, 'HQI_DIR', hqi), patch.object(runner, 'load_module', return_value=module):
+            with patch.object(runner, 'HQI_DIR', hqi), patch.object(runner, 'load_module', return_value=module), patch.object(runner, 'configure_hqi_notion'):
                 result = runner.generate_hqi(force=True, publish=False)
             module.calculate_and_store_all_projects.assert_called_once_with(force=True)
             self.assertEqual(result['updatedCount'], 2)
@@ -54,11 +54,25 @@ class CacheTests(unittest.TestCase):
             snapshot.write_text('previous')
             module = Mock()
             module.calculate_and_store_all_projects.return_value = {'errorCount': 1}
-            with patch.object(runner, 'HQI_DIR', hqi), patch.object(runner, 'load_module', return_value=module):
+            with patch.object(runner, 'HQI_DIR', hqi), patch.object(runner, 'load_module', return_value=module), patch.object(runner, 'configure_hqi_notion'):
                 with self.assertRaises(runner.StepError):
                     runner.generate_hqi(force=True, publish=False)
             self.assertEqual(snapshot.read_text(), 'previous')
             module.get_saved_hqi.assert_not_called()
+
+    def test_hqi_queries_verified_data_source_and_reuses_transport(self):
+        from types import SimpleNamespace
+
+        issue_db = '21473fbd1951800d8321fc2e34c2548e'
+        module = SimpleNamespace(ISSUE_DATABASE_ID=issue_db)
+        transport = SimpleNamespace(request=Mock(), query=Mock(return_value=[]))
+        with patch.object(runner, 'load_module', return_value=transport), patch.dict(os.environ, {}, clear=True):
+            runner.configure_hqi_notion(module)
+        self.assertIs(module.notion_request, transport.request)
+        module.query_database(issue_db)
+        transport.query.assert_called_once_with(module, issue_db, 'hqi', '21473fbd-1951-808b-ad5d-000b0217526f')
+        module.query_database('other-db')
+        transport.query.assert_called_with(module, 'other-db', 'hqi', '')
 
     def test_heatmap_queries_explicit_same_source(self):
         heatmap=module('heatmap',ROOT/'notion_hit/generate_heatmap.py')
